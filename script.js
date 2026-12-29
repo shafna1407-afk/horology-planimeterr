@@ -106,6 +106,12 @@ const puzzles = [
 ];
 let currentPuzzleIndex = 0;
 
+const levelComplete = {
+    active: false,
+    timer: 0,
+    duration: 1.6
+};
+
 function getCurrentPuzzle() {
     return puzzles[currentPuzzleIndex];
 }
@@ -289,6 +295,24 @@ function recalculateTerritory() {
     const snapshot = territoryState.compute(puzzleGrid.cells);
     puzzleGrid.selectedCount = snapshot.boundaryCount;
     puzzleGrid.enclosedCount = snapshot.enclosedCount;
+
+    const puzzle = getCurrentPuzzle();
+    if (snapshot.enclosedCount === puzzle.targetArea && !levelComplete.active) {
+        levelComplete.active = true;
+        levelComplete.timer = 0;
+    }
+}
+
+function advanceToNextLevel() {
+    currentPuzzleIndex = (currentPuzzleIndex + 1) % puzzles.length;
+    for (const cell of puzzleGrid.cells.values()) {
+        cell.selected = false;
+    }
+    planimeter.trail = [];
+    planimeter.lastTracedKey = null;
+    levelComplete.active = false;
+    levelComplete.timer = 0;
+    recalculateTerritory();
 }
 
 function getPointerGridCell(e) {
@@ -385,13 +409,7 @@ window.addEventListener('keydown', (e) => {
     }
 
     if (e.code === 'KeyN') {
-        currentPuzzleIndex = (currentPuzzleIndex + 1) % puzzles.length;
-        for (const cell of puzzleGrid.cells.values()) {
-            cell.selected = false;
-        }
-        planimeter.trail = [];
-        planimeter.lastTracedKey = null;
-        recalculateTerritory();
+        advanceToNextLevel();
     }
 });
 
@@ -827,6 +845,14 @@ function drawGameBoundaries() {
 function update(dt) {
     elapsedTime += dt;
 
+    if (levelComplete.active) {
+        levelComplete.timer += dt;
+        if (levelComplete.timer >= levelComplete.duration) {
+            advanceToNextLevel();
+        }
+        return;
+    }
+
     // Keyboard movement for the tracing mechanism
     let moveX = 0;
     let moveY = 0;
@@ -881,12 +907,49 @@ function update(dt) {
     }
 }
 
+function drawSuccessOverlay() {
+    if (!levelComplete.active) return;
+
+    const cx = scene.centerX;
+    const cy = scene.centerY;
+    const puzzle = getCurrentPuzzle();
+    const nextPuzzle = puzzles[(currentPuzzleIndex + 1) % puzzles.length];
+    const progress = Math.min(1, levelComplete.timer / levelComplete.duration);
+
+    ctx.save();
+    ctx.fillStyle = 'rgba(14, 12, 10, 0.78)';
+    ctx.strokeStyle = '#48c78e';
+    ctx.lineWidth = 2;
+    ctx.beginPath();
+    ctx.roundRect(cx - 170, cy - 52, 340, 104, 12);
+    ctx.fill();
+    ctx.stroke();
+
+    ctx.textAlign = 'center';
+    ctx.textBaseline = 'middle';
+    ctx.font = 'bold 18px ui-monospace, SFMono-Regular, Menlo, Consolas, monospace';
+    ctx.fillStyle = '#48c78e';
+    ctx.fillText(`${puzzle.name.split(':')[0].toUpperCase()} COMPLETE!`, cx, cy - 18);
+
+    ctx.font = '13px ui-monospace, SFMono-Regular, Menlo, Consolas, monospace';
+    ctx.fillStyle = '#f3d474';
+    ctx.fillText(`Advancing to ${nextPuzzle.name}...`, cx, cy + 10);
+
+    // Progress bar
+    ctx.fillStyle = 'rgba(72, 199, 142, 0.25)';
+    ctx.fillRect(cx - 120, cy + 30, 240, 6);
+    ctx.fillStyle = '#48c78e';
+    ctx.fillRect(cx - 120, cy + 30, 240 * progress, 6);
+    ctx.restore();
+}
+
 function draw() {
     drawBackground();
     drawPocketwatchCrown();
     drawWatchInterior();
     drawGameBoundaries();
     drawHUD();
+    drawSuccessOverlay();
 }
 
 function loop(timestamp) {
