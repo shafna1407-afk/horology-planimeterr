@@ -118,6 +118,7 @@ const puzzles = [
     }
 ];
 let currentPuzzleIndex = 0;
+let gameState = 'start'; // 'start' | 'playing' | 'win' | 'lose'
 
 const levelComplete = {
     active: false,
@@ -131,15 +132,17 @@ const gameOver = {
 };
 
 function triggerLose(reason) {
-    if (gameOver.active || levelComplete.active) return;
+    if (gameOver.active || levelComplete.active || gameState !== 'playing') return;
     gameOver.active = true;
     gameOver.reason = reason;
+    gameState = 'lose';
     planimeter.tracer.isDragging = false;
 }
 
 function retryLevel() {
     gameOver.active = false;
     gameOver.reason = '';
+    gameState = 'playing';
     for (const cell of puzzleGrid.cells.values()) {
         cell.selected = false;
     }
@@ -361,7 +364,12 @@ function recalculateTerritory() {
 }
 
 function advanceToNextLevel() {
-    currentPuzzleIndex = (currentPuzzleIndex + 1) % puzzles.length;
+    if (currentPuzzleIndex >= puzzles.length - 1) {
+        levelComplete.active = false;
+        gameState = 'win';
+        return;
+    }
+    currentPuzzleIndex++;
     for (const cell of puzzleGrid.cells.values()) {
         cell.selected = false;
     }
@@ -369,6 +377,7 @@ function advanceToNextLevel() {
     planimeter.lastTracedKey = null;
     levelComplete.active = false;
     levelComplete.timer = 0;
+    gameState = 'playing';
     buildPuzzleGrid();
 }
 
@@ -427,6 +436,12 @@ function rotatePuzzleRing(minDist, maxDist, clockwise) {
 }
 
 canvas.addEventListener('pointerdown', (e) => {
+    if (gameState === 'start') {
+        gameState = 'playing';
+        return;
+    }
+    if (gameState !== 'playing') return;
+
     const pos = getPointerPos(e);
     if (isNearTracer(pos.x, pos.y)) {
         planimeter.tracer.isDragging = true;
@@ -500,6 +515,10 @@ window.addEventListener('keydown', (e) => {
     keysPressed.add(e.code);
 
     if (e.code === 'Space') {
+        if (gameState === 'start') {
+            gameState = 'playing';
+            return;
+        }
         const { gx, gy } = screenToGrid(planimeter.tracer.x, planimeter.tracer.y);
         const key = cellKey(gx, gy);
         const cell = puzzleGrid.cells.get(key);
@@ -522,7 +541,8 @@ window.addEventListener('keydown', (e) => {
         advanceToNextLevel();
     }
 
-    if (e.code === 'KeyR' && gameOver.active) {
+    if (e.code === 'KeyR' && (gameState === 'lose' || gameState === 'win')) {
+        if (gameState === 'win') currentPuzzleIndex = 0;
         retryLevel();
     }
 });
@@ -935,6 +955,7 @@ function drawHUD() {
     const puzzle = getCurrentPuzzle();
     const status = getAttemptStatus(snapshot.enclosedCount, puzzle.targetArea);
     const diff = snapshot.enclosedCount - puzzle.targetArea;
+    const levelsRemaining = puzzles.length - 1 - currentPuzzleIndex;
 
     const enclosedColor = status === 'exact'
         ? '#48c78e'
@@ -944,25 +965,26 @@ function drawHUD() {
                 ? '#f39c12'
                 : 'rgba(243, 212, 116, 0.9)';
 
+    let statusMessage = 'Trace a closed loop around the target area';
+    if (gameState === 'start') statusMessage = 'Press SPACE or Click to begin';
+    else if (gameState === 'win') statusMessage = 'All horological challenges solved!';
+    else if (gameState === 'lose') statusMessage = `Failed: ${gameOver.reason}`;
+    else if (status === 'exact') statusMessage = 'EXACT MATCH! Advancing...';
+    else if (status === 'over') statusMessage = `INCORRECT: ${diff} cells over target (Press C to clear)`;
+    else if (status === 'under') statusMessage = `INCORRECT: ${Math.abs(diff)} more cells needed`;
+
     const lines = [
-        { text: `Puzzle: ${puzzle.name}`, color: 'rgba(243, 212, 116, 0.95)' },
+        { text: `Level ${currentPuzzleIndex + 1}/${puzzles.length}: ${puzzle.name.replace(/^Level \d+:\s*/, '')}`, color: 'rgba(243, 212, 116, 0.95)' },
+        { text: `Status: ${gameState.toUpperCase()}`, color: gameState === 'lose' ? '#e74c3c' : gameState === 'win' ? '#48c78e' : '#f3d474' },
         { text: `Target Area: ${puzzle.targetArea} cells`, color: 'rgba(243, 212, 116, 0.95)' },
         {
-            text: `Enclosed: ${snapshot.enclosedCount} / ${puzzle.targetArea} (${snapshot.coveragePercent}%)`,
+            text: `Enclosed Area: ${snapshot.enclosedCount} / ${puzzle.targetArea} (${snapshot.coveragePercent}%)`,
             color: enclosedColor
         },
-        { text: `Boundary: ${snapshot.boundaryCount}`, color: 'rgba(243, 212, 116, 0.75)' },
-        { text: `Hazards: ${puzzle.hazards.length === 0 ? 'None' : puzzle.hazards.length}`, color: 'rgba(243, 212, 116, 0.75)' },
-        { text: coordText, color: 'rgba(243, 212, 116, 0.75)' }
+        { text: `Remaining: ${levelsRemaining} level(s) | Hazards: ${puzzle.hazards.length === 0 ? 'None' : puzzle.hazards.length}`, color: 'rgba(243, 212, 116, 0.78)' },
+        { text: `Message: ${statusMessage}`, color: enclosedColor },
+        { text: coordText, color: 'rgba(243, 212, 116, 0.65)' }
     ];
-
-    if (status === 'exact') {
-        lines.push({ text: 'EXACT MATCH! (Press N for next)', color: '#48c78e' });
-    } else if (status === 'over') {
-        lines.push({ text: `INCORRECT: ${diff} cells over target (Press C to clear)`, color: '#e74c3c' });
-    } else if (status === 'under') {
-        lines.push({ text: `INCORRECT: ${Math.abs(diff)} more cells needed`, color: '#f39c12' });
-    }
 
     lines.forEach((line, idx) => {
         ctx.fillStyle = line.color;
@@ -1026,7 +1048,7 @@ function drawGameBoundaries() {
 function update(dt) {
     elapsedTime += dt;
 
-    if (gameOver.active) {
+    if (gameState !== 'playing') {
         return;
     }
 
@@ -1232,14 +1254,75 @@ function drawLoseOverlay() {
     ctx.restore();
 }
 
+function drawStartOverlay() {
+    if (gameState !== 'start') return;
+
+    const cx = scene.centerX;
+    const cy = scene.centerY;
+
+    ctx.save();
+    ctx.fillStyle = 'rgba(14, 12, 10, 0.82)';
+    ctx.strokeStyle = '#d4af37';
+    ctx.lineWidth = 2;
+    ctx.beginPath();
+    ctx.roundRect(cx - 185, cy - 55, 370, 110, 12);
+    ctx.fill();
+    ctx.stroke();
+
+    ctx.textAlign = 'center';
+    ctx.textBaseline = 'middle';
+    ctx.font = 'bold 18px ui-monospace, SFMono-Regular, Menlo, Consolas, monospace';
+    ctx.fillStyle = '#f3d474';
+    ctx.fillText('HOROLOGY PLANIMETER', cx, cy - 20);
+
+    ctx.font = '13px ui-monospace, SFMono-Regular, Menlo, Consolas, monospace';
+    ctx.fillStyle = 'rgba(255, 255, 255, 0.85)';
+    ctx.fillText('Trace the boundary to match Target Area', cx, cy + 6);
+    ctx.fillStyle = '#48c78e';
+    ctx.fillText('Click or Press SPACE to Start', cx, cy + 30);
+    ctx.restore();
+}
+
+function drawWinOverlay() {
+    if (gameState !== 'win') return;
+
+    const cx = scene.centerX;
+    const cy = scene.centerY;
+
+    ctx.save();
+    ctx.fillStyle = 'rgba(14, 12, 10, 0.86)';
+    ctx.strokeStyle = '#48c78e';
+    ctx.lineWidth = 2;
+    ctx.beginPath();
+    ctx.roundRect(cx - 185, cy - 52, 370, 104, 12);
+    ctx.fill();
+    ctx.stroke();
+
+    ctx.textAlign = 'center';
+    ctx.textBaseline = 'middle';
+    ctx.font = 'bold 18px ui-monospace, SFMono-Regular, Menlo, Consolas, monospace';
+    ctx.fillStyle = '#48c78e';
+    ctx.fillText('ALL PUZZLES SOLVED!', cx, cy - 18);
+
+    ctx.font = '13px ui-monospace, SFMono-Regular, Menlo, Consolas, monospace';
+    ctx.fillStyle = '#f3d474';
+    ctx.fillText('Master Horologist — Planimeter Calibrated', cx, cy + 8);
+
+    ctx.fillStyle = 'rgba(255, 255, 255, 0.8)';
+    ctx.fillText('Press R to Play Again', cx, cy + 30);
+    ctx.restore();
+}
+
 function draw() {
     drawBackground();
     drawPocketwatchCrown();
     drawWatchInterior();
     drawGameBoundaries();
     drawHUD();
+    drawStartOverlay();
     drawSuccessOverlay();
     drawLoseOverlay();
+    drawWinOverlay();
 }
 
 function loop(timestamp) {
