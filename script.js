@@ -97,6 +97,18 @@ const territoryState = {
         };
     }
 };
+
+// Puzzle definitions with target territory values
+const puzzles = [
+    { name: 'Escapement I', targetArea: 12 },
+    { name: 'Balance Wheel II', targetArea: 24 },
+    { name: 'Tourbillon III', targetArea: 36 }
+];
+let currentPuzzleIndex = 0;
+
+function getCurrentPuzzle() {
+    return puzzles[currentPuzzleIndex];
+}
 const puzzleGrid = {
     cells: new Map(), // key: "gx,gy" -> { gx, gy, selected, enclosed }
     minGx: 0,
@@ -358,6 +370,16 @@ window.addEventListener('keydown', (e) => {
     }
 
     if (e.code === 'KeyC') {
+        for (const cell of puzzleGrid.cells.values()) {
+            cell.selected = false;
+        }
+        planimeter.trail = [];
+        planimeter.lastTracedKey = null;
+        recalculateTerritory();
+    }
+
+    if (e.code === 'KeyN') {
+        currentPuzzleIndex = (currentPuzzleIndex + 1) % puzzles.length;
         for (const cell of puzzleGrid.cells.values()) {
             cell.selected = false;
         }
@@ -695,14 +717,27 @@ function drawHUD() {
     }
 
     const snapshot = territoryState.getSnapshot();
+    const puzzle = getCurrentPuzzle();
+    const targetReached = snapshot.enclosedCount >= puzzle.targetArea;
+
     const lines = [
-        coordText,
-        `Boundary: ${snapshot.boundaryCount}`,
-        `Enclosed: ${snapshot.enclosedCount} (${snapshot.coveragePercent}%)`
+        { text: `Puzzle: ${puzzle.name}`, color: 'rgba(243, 212, 116, 0.95)' },
+        { text: `Target Area: ${puzzle.targetArea} cells`, color: 'rgba(243, 212, 116, 0.95)' },
+        {
+            text: `Enclosed: ${snapshot.enclosedCount} / ${puzzle.targetArea} (${snapshot.coveragePercent}%)`,
+            color: targetReached ? '#48c78e' : 'rgba(243, 212, 116, 0.9)'
+        },
+        { text: `Boundary: ${snapshot.boundaryCount}`, color: 'rgba(243, 212, 116, 0.75)' },
+        { text: coordText, color: 'rgba(243, 212, 116, 0.75)' }
     ];
 
+    if (targetReached) {
+        lines.push({ text: 'TARGET REACHED (Press N for next)', color: '#48c78e' });
+    }
+
     lines.forEach((line, idx) => {
-        ctx.fillText(line, 20, 20 + idx * 20);
+        ctx.fillStyle = line.color;
+        ctx.fillText(line.text, 20, 20 + idx * 20);
     });
     ctx.restore();
 }
