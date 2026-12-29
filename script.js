@@ -139,6 +139,7 @@ const planimeter = {
     wheel: { x: 0, y: 0, radius: 26, angle: 0, teeth: 15 },
     nodeA: { x: 0, y: 0, radius: 8 },
     nodeB: { x: 0, y: 0, radius: 8 },
+    nodeC: { x: 0, y: 0, radius: 7 },
     tracer: { x: 0, y: 0, targetX: 0, targetY: 0, radius: 11, isDragging: false, hovered: false },
     arm1Length: 110,
     arm2Length: 110,
@@ -240,6 +241,10 @@ function solvePlanimeterLinkage() {
     // Position Node B at the articulated elbow
     planimeter.nodeB.x = ax + Math.cos(baseAngle - offsetAngle) * l1;
     planimeter.nodeB.y = ay + Math.sin(baseAngle - offsetAngle) * l1;
+
+    // Position Node C as a compound mid-pallet node between Node B and Tracer
+    planimeter.nodeC.x = (planimeter.nodeB.x + tx) * 0.5 + Math.cos(baseAngle + Math.PI / 2) * 14;
+    planimeter.nodeC.y = (planimeter.nodeB.y + ty) * 0.5 + Math.sin(baseAngle + Math.PI / 2) * 14;
 }
 
 function cellKey(gx, gy) {
@@ -278,15 +283,20 @@ function buildPuzzleGrid() {
     for (let gy = -range; gy <= range; gy++) {
         for (let gx = -range; gx <= range; gx++) {
             const dist = Math.hypot(gx * scene.gridSize, gy * scene.gridSize);
-            if (dist <= maxRadius) {
-                const key = cellKey(gx, gy);
-                puzzleGrid.cells.set(key, {
-                    gx,
-                    gy,
-                    selected: previousSelected.has(key),
-                    enclosed: false
-                });
+            if (dist > maxRadius) continue;
+
+            // Level 2+ uses a more complex ringed layout with a central jewel arbor cutout
+            if (currentPuzzleIndex >= 1 && dist < scene.gridSize * 1.4) {
+                continue;
             }
+
+            const key = cellKey(gx, gy);
+            puzzleGrid.cells.set(key, {
+                gx,
+                gy,
+                selected: previousSelected.has(key),
+                enclosed: false
+            });
         }
     }
 
@@ -321,7 +331,7 @@ function advanceToNextLevel() {
     planimeter.lastTracedKey = null;
     levelComplete.active = false;
     levelComplete.timer = 0;
-    recalculateTerritory();
+    buildPuzzleGrid();
 }
 
 function getPointerGridCell(e) {
@@ -676,7 +686,8 @@ function drawPuzzleGrid() {
 }
 
 function drawPlanimeter() {
-    const { wheel, nodeA, nodeB, tracer, trail } = planimeter;
+    const { wheel, nodeA, nodeB, nodeC, tracer, trail } = planimeter;
+    const isMultiNode = currentPuzzleIndex >= 1;
 
     ctx.save();
 
@@ -710,10 +721,13 @@ function drawPlanimeter() {
     ctx.lineWidth = 4;
     ctx.stroke();
 
-    // Node A to Node B, and Node B to Tracer
+    // Node A to Node B, and Node B (via Node C in Level 2+) to Tracer
     ctx.beginPath();
     ctx.moveTo(nodeA.x, nodeA.y);
     ctx.lineTo(nodeB.x, nodeB.y);
+    if (isMultiNode) {
+        ctx.lineTo(nodeC.x, nodeC.y);
+    }
     ctx.lineTo(tracer.x, tracer.y);
     ctx.strokeStyle = '#c9a35e';
     ctx.lineWidth = 5;
@@ -722,13 +736,17 @@ function drawPlanimeter() {
     ctx.beginPath();
     ctx.moveTo(nodeA.x, nodeA.y);
     ctx.lineTo(nodeB.x, nodeB.y);
+    if (isMultiNode) {
+        ctx.lineTo(nodeC.x, nodeC.y);
+    }
     ctx.lineTo(tracer.x, tracer.y);
     ctx.strokeStyle = '#f3d474';
     ctx.lineWidth = 1.5;
     ctx.stroke();
 
-    // 3. Two nodes (jewel-bearing pivots)
-    for (const node of [nodeA, nodeB]) {
+    // Pivot nodes (jewel-bearing pivots)
+    const activeNodes = isMultiNode ? [nodeA, nodeB, nodeC] : [nodeA, nodeB];
+    for (const node of activeNodes) {
         ctx.beginPath();
         ctx.arc(node.x, node.y, node.radius, 0, Math.PI * 2);
         ctx.fillStyle = '#3b2d18';
