@@ -125,6 +125,31 @@ const levelComplete = {
     duration: 1.6
 };
 
+const gameOver = {
+    active: false,
+    reason: ''
+};
+
+function triggerLose(reason) {
+    if (gameOver.active || levelComplete.active) return;
+    gameOver.active = true;
+    gameOver.reason = reason;
+    planimeter.tracer.isDragging = false;
+}
+
+function retryLevel() {
+    gameOver.active = false;
+    gameOver.reason = '';
+    for (const cell of puzzleGrid.cells.values()) {
+        cell.selected = false;
+    }
+    planimeter.trail = [];
+    planimeter.lastTracedKey = null;
+    planimeter.initialized = false;
+    updatePlanimeterLayout();
+    buildPuzzleGrid();
+}
+
 function getCurrentPuzzle() {
     return puzzles[currentPuzzleIndex];
 }
@@ -495,6 +520,10 @@ window.addEventListener('keydown', (e) => {
 
     if (e.code === 'KeyN') {
         advanceToNextLevel();
+    }
+
+    if (e.code === 'KeyR' && gameOver.active) {
+        retryLevel();
     }
 });
 
@@ -997,6 +1026,10 @@ function drawGameBoundaries() {
 function update(dt) {
     elapsedTime += dt;
 
+    if (gameOver.active) {
+        return;
+    }
+
     if (levelComplete.active) {
         levelComplete.timer += dt;
         if (levelComplete.timer >= levelComplete.duration) {
@@ -1098,16 +1131,34 @@ function update(dt) {
             recalculateTerritory();
         }
 
-        // Force quick repositioning if tracer collides with the slipping coil
+        // Collision: Planimeter vs. Mainspring Hazard
         const dx = planimeter.tracer.x - hx;
         const dy = planimeter.tracer.y - hy;
         const dist = Math.hypot(dx, dy);
-        if (dist < h.size + planimeter.tracer.radius && dist > 0) {
-            planimeter.tracer.targetX += (dx / dist) * 48;
-            planimeter.tracer.targetY += (dy / dist) * 48;
-            planimeter.tracer.isDragging = false;
+        if (dist < h.size + planimeter.tracer.radius * 0.85) {
             planimeter.tracer.slipFlash = 0.45;
+            triggerLose('Mainspring Coil Impact!');
+            return;
         }
+    }
+
+    // Collision: Planimeter vs. Connected Gear Hubs
+    const baseR = scene.playRadius;
+    for (const g of connectedGears) {
+        const gx = scene.centerX + g.xOffset * baseR;
+        const gy = scene.centerY + g.yOffset * baseR;
+        const hubR = g.radius * baseR * 0.35;
+        if (Math.hypot(planimeter.tracer.x - gx, planimeter.tracer.y - gy) < hubR + planimeter.tracer.radius) {
+            triggerLose('Gear Pinion Jam!');
+            return;
+        }
+    }
+
+    // Collision: Planimeter vs. Outer Watch Boundary
+    const distFromCenter = Math.hypot(planimeter.tracer.x - scene.centerX, planimeter.tracer.y - scene.centerY);
+    if (distFromCenter >= scene.playRadius - planimeter.tracer.radius - 1) {
+        triggerLose('Watch Bezel Collision!');
+        return;
     }
 
     if (planimeter.tracer.slipFlash > 0) {
@@ -1151,6 +1202,36 @@ function drawSuccessOverlay() {
     ctx.restore();
 }
 
+function drawLoseOverlay() {
+    if (!gameOver.active) return;
+
+    const cx = scene.centerX;
+    const cy = scene.centerY;
+
+    ctx.save();
+    ctx.fillStyle = 'rgba(14, 12, 10, 0.84)';
+    ctx.strokeStyle = '#e74c3c';
+    ctx.lineWidth = 2;
+    ctx.beginPath();
+    ctx.roundRect(cx - 175, cy - 52, 350, 104, 12);
+    ctx.fill();
+    ctx.stroke();
+
+    ctx.textAlign = 'center';
+    ctx.textBaseline = 'middle';
+    ctx.font = 'bold 18px ui-monospace, SFMono-Regular, Menlo, Consolas, monospace';
+    ctx.fillStyle = '#e74c3c';
+    ctx.fillText('MOVEMENT JAMMED!', cx, cy - 20);
+
+    ctx.font = '13px ui-monospace, SFMono-Regular, Menlo, Consolas, monospace';
+    ctx.fillStyle = '#f3d474';
+    ctx.fillText(gameOver.reason, cx, cy + 6);
+
+    ctx.fillStyle = 'rgba(255, 255, 255, 0.8)';
+    ctx.fillText('Press R to retry level', cx, cy + 30);
+    ctx.restore();
+}
+
 function draw() {
     drawBackground();
     drawPocketwatchCrown();
@@ -1158,6 +1239,7 @@ function draw() {
     drawGameBoundaries();
     drawHUD();
     drawSuccessOverlay();
+    drawLoseOverlay();
 }
 
 function loop(timestamp) {
