@@ -158,6 +158,15 @@ const decorativeGears = [
     { xOffset: 0.4, yOffset: 0.26, radius: 0.18, teeth: 13, speed: 0.38, color: '#634c28', spokeCount: 5 }
 ];
 
+// Connected gears that transfer movement between neighboring puzzle rings
+const connectedGears = [
+    { xOffset: -0.24, yOffset: -0.58, radius: 0.13, teeth: 14, angle: 0, color: '#9e7a3e', spokeCount: 4 },
+    { xOffset: -0.46, yOffset: -0.34, radius: 0.15, teeth: 16, angle: 0, color: '#b58d4c', spokeCount: 5 },
+    { xOffset: -0.52, yOffset: 0.02, radius: 0.14, teeth: 15, angle: 0, color: '#8c6d3b', spokeCount: 5 },
+    { xOffset: 0.24, yOffset: -0.58, radius: 0.13, teeth: 14, angle: 0, color: '#9e7a3e', spokeCount: 4 },
+    { xOffset: 0.46, yOffset: -0.34, radius: 0.15, teeth: 16, angle: 0, color: '#b58d4c', spokeCount: 5 }
+];
+
 let lastTime = 0;
 let elapsedTime = 0;
 
@@ -570,6 +579,20 @@ function drawDecorativeGears() {
     ctx.restore();
 }
 
+function drawConnectedGears() {
+    ctx.save();
+    ctx.globalAlpha = 0.78;
+    const baseR = scene.playRadius;
+
+    for (const g of connectedGears) {
+        const gx = scene.centerX + g.xOffset * baseR;
+        const gy = scene.centerY + g.yOffset * baseR;
+        const gr = g.radius * baseR;
+        drawGear(gx, gy, gr, g.teeth, g.angle, g.color, g.spokeCount);
+    }
+    ctx.restore();
+}
+
 function drawWatchInterior() {
     const cx = scene.centerX;
     const cy = scene.centerY;
@@ -590,6 +613,7 @@ function drawWatchInterior() {
 
     drawGrid();
     drawDecorativeGears();
+    drawConnectedGears();
     drawPuzzleGrid();
     drawPlanimeter();
 
@@ -889,7 +913,31 @@ function update(dt) {
     let delta = newAngle - prevAngle;
     if (delta > Math.PI) delta -= Math.PI * 2;
     if (delta < -Math.PI) delta += Math.PI * 2;
-    planimeter.wheel.angle += delta * 2.5;
+    const wheelDelta = delta * 2.5;
+    planimeter.wheel.angle += wheelDelta;
+
+    // Transfer movement through connected gears across neighboring puzzle rings
+    if (wheelDelta !== 0) {
+        // Left gear train: wheel -> gear 0 -> gear 1 -> gear 2
+        let prevTeeth = planimeter.wheel.teeth;
+        let currentDelta = wheelDelta;
+        for (let i = 0; i < 3; i++) {
+            const g = connectedGears[i];
+            currentDelta = -currentDelta * (prevTeeth / g.teeth);
+            g.angle += currentDelta;
+            prevTeeth = g.teeth;
+        }
+
+        // Right gear train: wheel -> gear 3 -> gear 4
+        prevTeeth = planimeter.wheel.teeth;
+        currentDelta = wheelDelta;
+        for (let i = 3; i < connectedGears.length; i++) {
+            const g = connectedGears[i];
+            currentDelta = -currentDelta * (prevTeeth / g.teeth);
+            g.angle += currentDelta;
+            prevTeeth = g.teeth;
+        }
+    }
 
     // Core tracing mechanic: trace path across grid cells to enclose territory
     const { gx, gy } = screenToGrid(planimeter.tracer.x, planimeter.tracer.y);
