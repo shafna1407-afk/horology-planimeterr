@@ -153,7 +153,7 @@ const planimeter = {
     nodeA: { x: 0, y: 0, radius: 8 },
     nodeB: { x: 0, y: 0, radius: 8 },
     nodeC: { x: 0, y: 0, radius: 7 },
-    tracer: { x: 0, y: 0, targetX: 0, targetY: 0, radius: 11, isDragging: false, hovered: false },
+    tracer: { x: 0, y: 0, targetX: 0, targetY: 0, radius: 11, isDragging: false, hovered: false, slipFlash: 0 },
     arm1Length: 110,
     arm2Length: 110,
     trail: [],
@@ -864,6 +864,14 @@ function drawPlanimeter() {
     }
 
     // 4. Movable tracing point (stylus)
+    if (tracer.slipFlash > 0) {
+        ctx.beginPath();
+        ctx.arc(tracer.x, tracer.y, tracer.radius + 8, 0, Math.PI * 2);
+        ctx.strokeStyle = `rgba(231, 76, 60, ${Math.min(1, tracer.slipFlash * 2)})`;
+        ctx.lineWidth = 3;
+        ctx.stroke();
+    }
+
     ctx.beginPath();
     ctx.arc(tracer.x, tracer.y, tracer.radius, 0, Math.PI * 2);
     ctx.fillStyle = tracer.isDragging ? '#48c78e' : tracer.hovered ? '#f3d474' : '#d4af37';
@@ -1090,14 +1098,20 @@ function update(dt) {
             recalculateTerritory();
         }
 
-        // Nudge tracer if it collides with the coil
+        // Force quick repositioning if tracer collides with the slipping coil
         const dx = planimeter.tracer.x - hx;
         const dy = planimeter.tracer.y - hy;
         const dist = Math.hypot(dx, dy);
         if (dist < h.size + planimeter.tracer.radius && dist > 0) {
-            planimeter.tracer.targetX += (dx / dist) * 18;
-            planimeter.tracer.targetY += (dy / dist) * 18;
+            planimeter.tracer.targetX += (dx / dist) * 48;
+            planimeter.tracer.targetY += (dy / dist) * 48;
+            planimeter.tracer.isDragging = false;
+            planimeter.tracer.slipFlash = 0.45;
         }
+    }
+
+    if (planimeter.tracer.slipFlash > 0) {
+        planimeter.tracer.slipFlash = Math.max(0, planimeter.tracer.slipFlash - dt);
     }
 }
 
