@@ -15,7 +15,88 @@ const scene = {
     }
 };
 
-// Puzzle grid state & coordinate tracking
+// Custom state system for calculating grid cells enclosed by the traced boundary
+const territoryState = {
+    boundaryKeys: new Set(),
+    enclosedKeys: new Set(),
+    totalPlayable: 0,
+    coveragePercent: 0,
+
+    setBoundary(key, active) {
+        if (active) {
+            this.boundaryKeys.add(key);
+        } else {
+            this.boundaryKeys.delete(key);
+        }
+    },
+
+    clear() {
+        this.boundaryKeys.clear();
+        this.enclosedKeys.clear();
+        this.coveragePercent = 0;
+    },
+
+    compute(cellsMap) {
+        this.enclosedKeys.clear();
+        this.totalPlayable = cellsMap.size;
+
+        const visited = new Set();
+        const queue = [];
+        const dirs = [
+            [1, 0],
+            [-1, 0],
+            [0, 1],
+            [0, -1]
+        ];
+
+        for (const [key, cell] of cellsMap) {
+            cell.enclosed = false;
+            if (cell.selected) continue;
+
+            const touchesOutside = dirs.some(([dx, dy]) => !cellsMap.has(cellKey(cell.gx + dx, cell.gy + dy)));
+            if (touchesOutside) {
+                visited.add(key);
+                queue.push(cell);
+            }
+        }
+
+        let head = 0;
+        while (head < queue.length) {
+            const current = queue[head++];
+            for (const [dx, dy] of dirs) {
+                const nKey = cellKey(current.gx + dx, current.gy + dy);
+                if (visited.has(nKey)) continue;
+                const neighbor = cellsMap.get(nKey);
+                if (neighbor && !neighbor.selected) {
+                    visited.add(nKey);
+                    queue.push(neighbor);
+                }
+            }
+        }
+
+        for (const [key, cell] of cellsMap) {
+            if (!cell.selected && !visited.has(key)) {
+                cell.enclosed = true;
+                this.enclosedKeys.add(key);
+            }
+        }
+
+        this.coveragePercent = this.totalPlayable > 0
+            ? Math.round((this.enclosedKeys.size / this.totalPlayable) * 100)
+            : 0;
+
+        return this.getSnapshot();
+    },
+
+    getSnapshot() {
+        return {
+            boundaryCount: this.boundaryKeys.size,
+            enclosedCount: this.enclosedKeys.size,
+            totalPlayable: this.totalPlayable,
+            coveragePercent: this.coveragePercent
+        };
+    }
+};
 const puzzleGrid = {
     cells: new Map(), // key: "gx,gy" -> { gx, gy, selected, enclosed }
     minGx: 0,
@@ -180,56 +261,16 @@ function buildPuzzleGrid() {
 }
 
 function recalculateTerritory() {
-    let selectedCount = 0;
-    for (const cell of puzzleGrid.cells.values()) {
-        cell.enclosed = false;
-        if (cell.selected) selectedCount++;
-    }
-    puzzleGrid.selectedCount = selectedCount;
-
-    // Flood-fill from outside the playable grid to find all non-enclosed cells
-    const visited = new Set();
-    const queue = [];
-    const dirs = [
-        [1, 0],
-        [-1, 0],
-        [0, 1],
-        [0, -1]
-    ];
-
+    territoryState.boundaryKeys.clear();
     for (const [key, cell] of puzzleGrid.cells) {
-        if (cell.selected) continue;
-
-        // If any 4-neighbor is outside the playable grid, this cell touches the exterior
-        const touchesOutside = dirs.some(([dx, dy]) => !puzzleGrid.cells.has(cellKey(cell.gx + dx, cell.gy + dy)));
-        if (touchesOutside) {
-            visited.add(key);
-            queue.push(cell);
+        if (cell.selected) {
+            territoryState.setBoundary(key, true);
         }
     }
 
-    let head = 0;
-    while (head < queue.length) {
-        const current = queue[head++];
-        for (const [dx, dy] of dirs) {
-            const nKey = cellKey(current.gx + dx, current.gy + dy);
-            if (visited.has(nKey)) continue;
-            const neighbor = puzzleGrid.cells.get(nKey);
-            if (neighbor && !neighbor.selected) {
-                visited.add(nKey);
-                queue.push(neighbor);
-            }
-        }
-    }
-
-    let enclosedCount = 0;
-    for (const [key, cell] of puzzleGrid.cells) {
-        if (!cell.selected && !visited.has(key)) {
-            cell.enclosed = true;
-            enclosedCount++;
-        }
-    }
-    puzzleGrid.enclosedCount = enclosedCount;
+    const snapshot = territoryState.compute(puzzleGrid.cells);
+    puzzleGrid.selectedCount = snapshot.boundaryCount;
+    puzzleGrid.enclosedCount = snapshot.enclosedCount;
 }
 
 function getPointerGridCell(e) {
@@ -653,10 +694,11 @@ function drawHUD() {
         }
     }
 
+    const snapshot = territoryState.getSnapshot();
     const lines = [
         coordText,
-        `Selected: ${puzzleGrid.selectedCount}`,
-        `Enclosed: ${puzzleGrid.enclosedCount}`
+        `Boundary: ${snapshot.boundaryCount}`,
+        `Enclosed: ${snapshot.enclosedCount} (${snapshot.coveragePercent}%)`
     ];
 
     lines.forEach((line, idx) => {
