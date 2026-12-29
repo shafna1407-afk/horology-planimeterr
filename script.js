@@ -29,6 +29,17 @@ const puzzleGrid = {
     enclosedCount: 0
 };
 
+// Escapement pallet planimeter state
+const planimeter = {
+    wheel: { x: 0, y: 0, radius: 26, angle: 0, teeth: 15 },
+    nodeA: { x: 0, y: 0, radius: 8 },
+    nodeB: { x: 0, y: 0, radius: 8 },
+    tracer: { x: 0, y: 0, radius: 11, isDragging: false, hovered: false },
+    arm1Length: 110,
+    arm2Length: 110,
+    initialized: false
+};
+
 // Decorative gears inside the pocketwatch movement
 const decorativeGears = [
     { xOffset: -0.35, yOffset: -0.25, radius: 0.28, teeth: 18, speed: 0.25, color: '#6b532c', spokeCount: 5 },
@@ -53,7 +64,62 @@ function resize() {
     scene.centerY = scene.height / 2;
     scene.watchRadius = Math.min(scene.width, scene.height) * 0.42;
 
+    updatePlanimeterLayout();
     buildPuzzleGrid();
+}
+
+function updatePlanimeterLayout() {
+    const r = scene.playRadius;
+    planimeter.wheel.x = scene.centerX;
+    planimeter.wheel.y = scene.centerY - r + 32;
+    planimeter.wheel.radius = Math.max(20, r * 0.085);
+
+    // Node A: escapement pallet pivot just below the boundary wheel
+    planimeter.nodeA.x = planimeter.wheel.x;
+    planimeter.nodeA.y = planimeter.wheel.y + planimeter.wheel.radius + 22;
+
+    planimeter.arm1Length = r * 0.55;
+    planimeter.arm2Length = r * 0.55;
+
+    if (!planimeter.initialized) {
+        planimeter.tracer.x = scene.centerX + r * 0.28;
+        planimeter.tracer.y = scene.centerY + r * 0.1;
+        planimeter.initialized = true;
+    }
+
+    solvePlanimeterLinkage();
+}
+
+function solvePlanimeterLinkage() {
+    const ax = planimeter.nodeA.x;
+    const ay = planimeter.nodeA.y;
+    let tx = planimeter.tracer.x;
+    let ty = planimeter.tracer.y;
+
+    // Constrain tracer within playRadius
+    const maxTracerR = scene.playRadius - planimeter.tracer.radius - 4;
+    const distFromCenter = Math.hypot(tx - scene.centerX, ty - scene.centerY);
+    if (distFromCenter > maxTracerR && distFromCenter > 0) {
+        const scale = maxTracerR / distFromCenter;
+        tx = scene.centerX + (tx - scene.centerX) * scale;
+        ty = scene.centerY + (ty - scene.centerY) * scale;
+        planimeter.tracer.x = tx;
+        planimeter.tracer.y = ty;
+    }
+
+    const dx = tx - ax;
+    const dy = ty - ay;
+    const d = Math.max(1, Math.min(Math.hypot(dx, dy), planimeter.arm1Length + planimeter.arm2Length - 2));
+    const l1 = planimeter.arm1Length;
+    const l2 = planimeter.arm2Length;
+
+    const baseAngle = Math.atan2(dy, dx);
+    const cosAngle = Math.max(-1, Math.min(1, (l1 * l1 + d * d - l2 * l2) / (2 * l1 * d)));
+    const offsetAngle = Math.acos(cosAngle);
+
+    // Position Node B at the articulated elbow
+    planimeter.nodeB.x = ax + Math.cos(baseAngle - offsetAngle) * l1;
+    planimeter.nodeB.y = ay + Math.sin(baseAngle - offsetAngle) * l1;
 }
 
 function cellKey(gx, gy) {
@@ -169,7 +235,25 @@ function getPointerGridCell(e) {
     return puzzleGrid.cells.has(key) ? key : null;
 }
 
+function getPointerPos(e) {
+    const rect = canvas.getBoundingClientRect();
+    return {
+        x: e.clientX - rect.left,
+        y: e.clientY - rect.top
+    };
+}
+
+function isNearTracer(x, y) {
+    return Math.hypot(x - planimeter.tracer.x, y - planimeter.tracer.y) <= planimeter.tracer.radius + 8;
+}
+
 canvas.addEventListener('pointerdown', (e) => {
+    const pos = getPointerPos(e);
+    if (isNearTracer(pos.x, pos.y)) {
+        planimeter.tracer.isDragging = true;
+        return;
+    }
+
     const key = getPointerGridCell(e);
     if (!key) return;
     const cell = puzzleGrid.cells.get(key);
@@ -180,6 +264,22 @@ canvas.addEventListener('pointerdown', (e) => {
 });
 
 canvas.addEventListener('pointermove', (e) => {
+    const pos = getPointerPos(e);
+    planimeter.tracer.hovered = isNearTracer(pos.x, pos.y);
+
+    if (planimeter.tracer.isDragging) {
+        const prevAngle = Math.atan2(planimeter.tracer.y - planimeter.nodeA.y, planimeter.tracer.x - planimeter.nodeA.x);
+        planimeter.tracer.x = pos.x;
+        planimeter.tracer.y = pos.y;
+        solvePlanimeterLinkage();
+        const newAngle = Math.atan2(planimeter.tracer.y - planimeter.nodeA.y, planimeter.tracer.x - planimeter.nodeA.x);
+        let delta = newAngle - prevAngle;
+        if (delta > Math.PI) delta -= Math.PI * 2;
+        if (delta < -Math.PI) delta += Math.PI * 2;
+        planimeter.wheel.angle += delta * 2.5;
+        return;
+    }
+
     const key = getPointerGridCell(e);
     puzzleGrid.hoveredKey = key;
 
@@ -194,6 +294,7 @@ canvas.addEventListener('pointermove', (e) => {
 
 window.addEventListener('pointerup', () => {
     puzzleGrid.isDragging = false;
+    planimeter.tracer.isDragging = false;
 });
 
 canvas.addEventListener('pointerleave', () => {
@@ -374,6 +475,7 @@ function drawWatchInterior() {
     drawGrid();
     drawDecorativeGears();
     drawPuzzleGrid();
+    drawPlanimeter();
 
     ctx.restore();
 }
@@ -420,6 +522,76 @@ function drawPuzzleGrid() {
             ctx.stroke();
         }
     }
+    ctx.restore();
+}
+
+function drawPlanimeter() {
+    const { wheel, nodeA, nodeB, tracer } = planimeter;
+
+    ctx.save();
+
+    // 1. Boundary escapement wheel
+    drawGear(wheel.x, wheel.y, wheel.radius, wheel.teeth, wheel.angle, '#b58d4c', 5);
+
+    // 2. Connection lines (linkage arms: wheel -> nodeA -> nodeB -> tracer)
+    ctx.lineCap = 'round';
+    ctx.lineJoin = 'round';
+
+    // Wheel to Node A (pallet stem)
+    ctx.beginPath();
+    ctx.moveTo(wheel.x, wheel.y);
+    ctx.lineTo(nodeA.x, nodeA.y);
+    ctx.strokeStyle = '#d4af37';
+    ctx.lineWidth = 4;
+    ctx.stroke();
+
+    // Node A to Node B, and Node B to Tracer
+    ctx.beginPath();
+    ctx.moveTo(nodeA.x, nodeA.y);
+    ctx.lineTo(nodeB.x, nodeB.y);
+    ctx.lineTo(tracer.x, tracer.y);
+    ctx.strokeStyle = '#c9a35e';
+    ctx.lineWidth = 5;
+    ctx.stroke();
+
+    ctx.beginPath();
+    ctx.moveTo(nodeA.x, nodeA.y);
+    ctx.lineTo(nodeB.x, nodeB.y);
+    ctx.lineTo(tracer.x, tracer.y);
+    ctx.strokeStyle = '#f3d474';
+    ctx.lineWidth = 1.5;
+    ctx.stroke();
+
+    // 3. Two nodes (jewel-bearing pivots)
+    for (const node of [nodeA, nodeB]) {
+        ctx.beginPath();
+        ctx.arc(node.x, node.y, node.radius, 0, Math.PI * 2);
+        ctx.fillStyle = '#3b2d18';
+        ctx.fill();
+        ctx.strokeStyle = '#f3d474';
+        ctx.lineWidth = 2;
+        ctx.stroke();
+
+        ctx.beginPath();
+        ctx.arc(node.x, node.y, node.radius * 0.45, 0, Math.PI * 2);
+        ctx.fillStyle = '#c0392b';
+        ctx.fill();
+    }
+
+    // 4. Movable tracing point (stylus)
+    ctx.beginPath();
+    ctx.arc(tracer.x, tracer.y, tracer.radius, 0, Math.PI * 2);
+    ctx.fillStyle = tracer.isDragging ? '#48c78e' : tracer.hovered ? '#f3d474' : '#d4af37';
+    ctx.fill();
+    ctx.strokeStyle = '#ffffff';
+    ctx.lineWidth = 2;
+    ctx.stroke();
+
+    ctx.beginPath();
+    ctx.arc(tracer.x, tracer.y, 3, 0, Math.PI * 2);
+    ctx.fillStyle = '#120f0c';
+    ctx.fill();
+
     ctx.restore();
 }
 
