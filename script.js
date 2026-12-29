@@ -109,6 +109,12 @@ let currentPuzzleIndex = 0;
 function getCurrentPuzzle() {
     return puzzles[currentPuzzleIndex];
 }
+
+function getAttemptStatus(enclosedCount, targetArea) {
+    if (enclosedCount === 0) return 'idle';
+    if (enclosedCount === targetArea) return 'exact';
+    return enclosedCount > targetArea ? 'over' : 'under';
+}
 const puzzleGrid = {
     cells: new Map(), // key: "gx,gy" -> { gx, gy, selected, enclosed }
     minGx: 0,
@@ -575,6 +581,8 @@ function drawWatchInterior() {
 function drawPuzzleGrid() {
     const size = scene.gridSize;
     const half = size * 0.44;
+    const puzzle = getCurrentPuzzle();
+    const status = getAttemptStatus(puzzleGrid.enclosedCount, puzzle.targetArea);
 
     ctx.save();
     for (const [key, cell] of puzzleGrid.cells) {
@@ -589,10 +597,18 @@ function drawPuzzleGrid() {
         ctx.fill();
         ctx.stroke();
 
-        // Enclosed territory fill
+        // Enclosed territory fill with feedback color
         if (cell.enclosed) {
-            ctx.fillStyle = 'rgba(72, 199, 142, 0.32)';
-            ctx.strokeStyle = 'rgba(72, 199, 142, 0.75)';
+            if (status === 'exact') {
+                ctx.fillStyle = 'rgba(72, 199, 142, 0.42)';
+                ctx.strokeStyle = '#48c78e';
+            } else if (status === 'over') {
+                ctx.fillStyle = 'rgba(231, 76, 60, 0.34)';
+                ctx.strokeStyle = '#e74c3c';
+            } else {
+                ctx.fillStyle = 'rgba(243, 156, 18, 0.28)';
+                ctx.strokeStyle = '#f39c12';
+            }
             ctx.lineWidth = 1.5;
             ctx.fill();
             ctx.stroke();
@@ -718,22 +734,35 @@ function drawHUD() {
 
     const snapshot = territoryState.getSnapshot();
     const puzzle = getCurrentPuzzle();
-    const targetReached = snapshot.enclosedCount >= puzzle.targetArea;
+    const status = getAttemptStatus(snapshot.enclosedCount, puzzle.targetArea);
+    const diff = snapshot.enclosedCount - puzzle.targetArea;
+
+    const enclosedColor = status === 'exact'
+        ? '#48c78e'
+        : status === 'over'
+            ? '#e74c3c'
+            : status === 'under'
+                ? '#f39c12'
+                : 'rgba(243, 212, 116, 0.9)';
 
     const lines = [
         { text: `Puzzle: ${puzzle.name}`, color: 'rgba(243, 212, 116, 0.95)' },
         { text: `Target Area: ${puzzle.targetArea} cells`, color: 'rgba(243, 212, 116, 0.95)' },
         {
             text: `Enclosed: ${snapshot.enclosedCount} / ${puzzle.targetArea} (${snapshot.coveragePercent}%)`,
-            color: targetReached ? '#48c78e' : 'rgba(243, 212, 116, 0.9)'
+            color: enclosedColor
         },
         { text: `Boundary: ${snapshot.boundaryCount}`, color: 'rgba(243, 212, 116, 0.75)' },
         { text: `Hazards: ${puzzle.hazards.length === 0 ? 'None' : puzzle.hazards.length}`, color: 'rgba(243, 212, 116, 0.75)' },
         { text: coordText, color: 'rgba(243, 212, 116, 0.75)' }
     ];
 
-    if (targetReached) {
-        lines.push({ text: 'TARGET REACHED (Press N for next)', color: '#48c78e' });
+    if (status === 'exact') {
+        lines.push({ text: 'EXACT MATCH! (Press N for next)', color: '#48c78e' });
+    } else if (status === 'over') {
+        lines.push({ text: `INCORRECT: ${diff} cells over target (Press C to clear)`, color: '#e74c3c' });
+    } else if (status === 'under') {
+        lines.push({ text: `INCORRECT: ${Math.abs(diff)} more cells needed`, color: '#f39c12' });
     }
 
     lines.forEach((line, idx) => {
