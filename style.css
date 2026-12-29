@@ -17,3 +17,29 @@ body {
     width: 100vw;
     height: 100vh;
 }
+
+#restart-btn {
+    position: fixed;
+    top: 18px;
+    right: 20px;
+    padding: 8px 14px;
+    font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+    font-size: 13px;
+    font-weight: 600;
+    color: #f3d474;
+    background: rgba(24, 19, 14, 0.88);
+    border: 1.5px solid #d4af37;
+    border-radius: 6px;
+    cursor: pointer;
+    z-index: 10;
+    transition: background-color 0.15s ease, transform 0.1s ease;
+}
+
+#restart-btn:hover {
+    background: rgba(48, 37, 24, 0.95);
+    border-color: #f3d474;
+}
+
+#restart-btn:active {
+    transform: scale(0.96);
+}

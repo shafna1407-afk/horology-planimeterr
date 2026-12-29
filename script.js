@@ -142,15 +142,26 @@ function triggerLose(reason) {
 function retryLevel() {
     gameOver.active = false;
     gameOver.reason = '';
+    levelComplete.active = false;
+    levelComplete.timer = 0;
     gameState = 'playing';
     for (const cell of puzzleGrid.cells.values()) {
         cell.selected = false;
     }
     planimeter.trail = [];
     planimeter.lastTracedKey = null;
+    planimeter.tracer.slipFlash = 0;
     planimeter.initialized = false;
     updatePlanimeterLayout();
     buildPuzzleGrid();
+}
+
+const restartBtn = document.getElementById('restart-btn');
+if (restartBtn) {
+    restartBtn.addEventListener('click', () => {
+        if (gameState === 'win') currentPuzzleIndex = 0;
+        retryLevel();
+    });
 }
 
 function getCurrentPuzzle() {
@@ -541,7 +552,7 @@ window.addEventListener('keydown', (e) => {
         advanceToNextLevel();
     }
 
-    if (e.code === 'KeyR' && (gameState === 'lose' || gameState === 'win')) {
+    if (e.code === 'KeyR') {
         if (gameState === 'win') currentPuzzleIndex = 0;
         retryLevel();
     }
