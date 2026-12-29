@@ -101,8 +101,21 @@ const territoryState = {
 // Puzzle definitions with target territory values
 const puzzles = [
     { name: 'Level 1: Two-Node Planimeter', targetArea: 12, hazards: [] },
-    { name: 'Level 2: Balance Wheel', targetArea: 24, hazards: [] },
-    { name: 'Level 3: Tourbillon', targetArea: 36, hazards: [] }
+    {
+        name: 'Level 2: Balance Wheel',
+        targetArea: 24,
+        hazards: [
+            { orbitRadius: 0.48, speed: 0.85, angle: 0, size: 16 }
+        ]
+    },
+    {
+        name: 'Level 3: Tourbillon',
+        targetArea: 36,
+        hazards: [
+            { orbitRadius: 0.42, speed: 1.0, angle: 0, size: 16 },
+            { orbitRadius: 0.65, speed: -0.75, angle: Math.PI, size: 18 }
+        ]
+    }
 ];
 let currentPuzzleIndex = 0;
 
@@ -678,8 +691,44 @@ function drawWatchInterior() {
     drawDecorativeGears();
     drawConnectedGears();
     drawPuzzleGrid();
+    drawMainspringHazards();
     drawPlanimeter();
 
+    ctx.restore();
+}
+
+function drawMainspringHazards() {
+    const hazards = getCurrentPuzzle().hazards;
+    if (!hazards || hazards.length === 0) return;
+
+    ctx.save();
+    for (const h of hazards) {
+        const hx = scene.centerX + Math.cos(h.angle) * h.orbitRadius * scene.playRadius;
+        const hy = scene.centerY + Math.sin(h.angle) * h.orbitRadius * scene.playRadius;
+
+        // Warning halo
+        ctx.beginPath();
+        ctx.arc(hx, hy, h.size + 4, 0, Math.PI * 2);
+        ctx.fillStyle = 'rgba(231, 76, 60, 0.18)';
+        ctx.fill();
+
+        // Spiral mainspring coil
+        ctx.beginPath();
+        const turns = 2.5;
+        const steps = 28;
+        for (let i = 0; i <= steps; i++) {
+            const t = i / steps;
+            const a = h.angle * 2 + t * Math.PI * 2 * turns;
+            const r = t * h.size;
+            const px = hx + Math.cos(a) * r;
+            const py = hy + Math.sin(a) * r;
+            if (i === 0) ctx.moveTo(px, py);
+            else ctx.lineTo(px, py);
+        }
+        ctx.strokeStyle = '#e74c3c';
+        ctx.lineWidth = 2.5;
+        ctx.stroke();
+    }
     ctx.restore();
 }
 
@@ -1022,6 +1071,32 @@ function update(dt) {
                 cell.selected = true;
                 recalculateTerritory();
             }
+        }
+    }
+
+    // Update slipping mainspring coil hazards & check interference
+    const hazards = getCurrentPuzzle().hazards;
+    for (const h of hazards) {
+        h.angle += h.speed * dt;
+        const hx = scene.centerX + Math.cos(h.angle) * h.orbitRadius * scene.playRadius;
+        const hy = scene.centerY + Math.sin(h.angle) * h.orbitRadius * scene.playRadius;
+
+        // Disrupt any traced cell under the slipping coil
+        const hGrid = screenToGrid(hx, hy);
+        const hKey = cellKey(hGrid.gx, hGrid.gy);
+        const hCell = puzzleGrid.cells.get(hKey);
+        if (hCell && hCell.selected) {
+            hCell.selected = false;
+            recalculateTerritory();
+        }
+
+        // Nudge tracer if it collides with the coil
+        const dx = planimeter.tracer.x - hx;
+        const dy = planimeter.tracer.y - hy;
+        const dist = Math.hypot(dx, dy);
+        if (dist < h.size + planimeter.tracer.radius && dist > 0) {
+            planimeter.tracer.targetX += (dx / dist) * 18;
+            planimeter.tracer.targetY += (dy / dist) * 18;
         }
     }
 }
