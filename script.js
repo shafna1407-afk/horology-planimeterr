@@ -355,10 +355,63 @@ function isNearTracer(x, y) {
     return Math.hypot(x - planimeter.tracer.x, y - planimeter.tracer.y) <= planimeter.tracer.radius + 8;
 }
 
+function getClickedConnectedGear(x, y) {
+    const baseR = scene.playRadius;
+    for (let i = 0; i < connectedGears.length; i++) {
+        const g = connectedGears[i];
+        const gx = scene.centerX + g.xOffset * baseR;
+        const gy = scene.centerY + g.yOffset * baseR;
+        const gr = g.radius * baseR;
+        if (Math.hypot(x - gx, y - gy) <= gr) {
+            return i;
+        }
+    }
+    return -1;
+}
+
+function rotatePuzzleRing(minDist, maxDist, clockwise) {
+    const updates = [];
+    for (const cell of puzzleGrid.cells.values()) {
+        const dist = Math.hypot(cell.gx, cell.gy);
+        if (dist >= minDist && dist <= maxDist) {
+            const targetGx = clockwise ? -cell.gy : cell.gy;
+            const targetGy = clockwise ? cell.gx : -cell.gx;
+            const targetKey = cellKey(targetGx, targetGy);
+            if (puzzleGrid.cells.has(targetKey)) {
+                updates.push({ key: targetKey, selected: cell.selected });
+            }
+        }
+    }
+    for (const u of updates) {
+        puzzleGrid.cells.get(u.key).selected = u.selected;
+    }
+    recalculateTerritory();
+}
+
 canvas.addEventListener('pointerdown', (e) => {
     const pos = getPointerPos(e);
     if (isNearTracer(pos.x, pos.y)) {
         planimeter.tracer.isDragging = true;
+        return;
+    }
+
+    const gearIdx = getClickedConnectedGear(pos.x, pos.y);
+    if (gearIdx !== -1) {
+        const clockwise = gearIdx < 3;
+        const impulse = clockwise ? 0.6 : -0.6;
+        connectedGears[gearIdx].angle += impulse;
+        // Couple neighboring gears and shift connected puzzle rings
+        if (gearIdx < 3) {
+            for (let i = 0; i < 3; i++) {
+                if (i !== gearIdx) connectedGears[i].angle -= impulse * 0.8;
+            }
+            rotatePuzzleRing(1.5, 3.2, true);
+        } else {
+            for (let i = 3; i < connectedGears.length; i++) {
+                if (i !== gearIdx) connectedGears[i].angle -= impulse * 0.8;
+            }
+            rotatePuzzleRing(3.2, 6.0, false);
+        }
         return;
     }
 
