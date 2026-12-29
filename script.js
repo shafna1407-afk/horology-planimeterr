@@ -100,9 +100,9 @@ const territoryState = {
 
 // Puzzle definitions with target territory values
 const puzzles = [
-    { name: 'Escapement I', targetArea: 12 },
-    { name: 'Balance Wheel II', targetArea: 24 },
-    { name: 'Tourbillon III', targetArea: 36 }
+    { name: 'Level 1: Two-Node Planimeter', targetArea: 12, hazards: [] },
+    { name: 'Level 2: Balance Wheel', targetArea: 24, hazards: [] },
+    { name: 'Level 3: Tourbillon', targetArea: 36, hazards: [] }
 ];
 let currentPuzzleIndex = 0;
 
@@ -728,6 +728,7 @@ function drawHUD() {
             color: targetReached ? '#48c78e' : 'rgba(243, 212, 116, 0.9)'
         },
         { text: `Boundary: ${snapshot.boundaryCount}`, color: 'rgba(243, 212, 116, 0.75)' },
+        { text: `Hazards: ${puzzle.hazards.length === 0 ? 'None' : puzzle.hazards.length}`, color: 'rgba(243, 212, 116, 0.75)' },
         { text: coordText, color: 'rgba(243, 212, 116, 0.75)' }
     ];
 
