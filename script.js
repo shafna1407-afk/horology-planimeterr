@@ -34,11 +34,13 @@ const planimeter = {
     wheel: { x: 0, y: 0, radius: 26, angle: 0, teeth: 15 },
     nodeA: { x: 0, y: 0, radius: 8 },
     nodeB: { x: 0, y: 0, radius: 8 },
-    tracer: { x: 0, y: 0, radius: 11, isDragging: false, hovered: false },
+    tracer: { x: 0, y: 0, targetX: 0, targetY: 0, radius: 11, isDragging: false, hovered: false },
     arm1Length: 110,
     arm2Length: 110,
     initialized: false
 };
+
+const keysPressed = new Set();
 
 // Decorative gears inside the pocketwatch movement
 const decorativeGears = [
@@ -84,6 +86,8 @@ function updatePlanimeterLayout() {
     if (!planimeter.initialized) {
         planimeter.tracer.x = scene.centerX + r * 0.28;
         planimeter.tracer.y = scene.centerY + r * 0.1;
+        planimeter.tracer.targetX = planimeter.tracer.x;
+        planimeter.tracer.targetY = planimeter.tracer.y;
         planimeter.initialized = true;
     }
 
@@ -268,15 +272,8 @@ canvas.addEventListener('pointermove', (e) => {
     planimeter.tracer.hovered = isNearTracer(pos.x, pos.y);
 
     if (planimeter.tracer.isDragging) {
-        const prevAngle = Math.atan2(planimeter.tracer.y - planimeter.nodeA.y, planimeter.tracer.x - planimeter.nodeA.x);
-        planimeter.tracer.x = pos.x;
-        planimeter.tracer.y = pos.y;
-        solvePlanimeterLinkage();
-        const newAngle = Math.atan2(planimeter.tracer.y - planimeter.nodeA.y, planimeter.tracer.x - planimeter.nodeA.x);
-        let delta = newAngle - prevAngle;
-        if (delta > Math.PI) delta -= Math.PI * 2;
-        if (delta < -Math.PI) delta += Math.PI * 2;
-        planimeter.wheel.angle += delta * 2.5;
+        planimeter.tracer.targetX = pos.x;
+        planimeter.tracer.targetY = pos.y;
         return;
     }
 
@@ -299,6 +296,27 @@ window.addEventListener('pointerup', () => {
 
 canvas.addEventListener('pointerleave', () => {
     puzzleGrid.hoveredKey = null;
+});
+
+window.addEventListener('keydown', (e) => {
+    if (['ArrowUp', 'ArrowDown', 'ArrowLeft', 'ArrowRight', 'Space'].includes(e.code)) {
+        e.preventDefault();
+    }
+    keysPressed.add(e.code);
+
+    if (e.code === 'Space') {
+        const { gx, gy } = screenToGrid(planimeter.tracer.x, planimeter.tracer.y);
+        const key = cellKey(gx, gy);
+        const cell = puzzleGrid.cells.get(key);
+        if (cell) {
+            cell.selected = !cell.selected;
+            recalculateTerritory();
+        }
+    }
+});
+
+window.addEventListener('keyup', (e) => {
+    keysPressed.delete(e.code);
 });
 
 window.addEventListener('resize', resize);
@@ -675,6 +693,44 @@ function drawGameBoundaries() {
 
 function update(dt) {
     elapsedTime += dt;
+
+    // Keyboard movement for the tracing mechanism
+    let moveX = 0;
+    let moveY = 0;
+    if (keysPressed.has('ArrowLeft') || keysPressed.has('KeyA')) moveX -= 1;
+    if (keysPressed.has('ArrowRight') || keysPressed.has('KeyD')) moveX += 1;
+    if (keysPressed.has('ArrowUp') || keysPressed.has('KeyW')) moveY -= 1;
+    if (keysPressed.has('ArrowDown') || keysPressed.has('KeyS')) moveY += 1;
+
+    if (moveX !== 0 || moveY !== 0) {
+        const len = Math.hypot(moveX, moveY);
+        const speed = 260;
+        planimeter.tracer.targetX += (moveX / len) * speed * dt;
+        planimeter.tracer.targetY += (moveY / len) * speed * dt;
+
+        // Clamp target within playRadius
+        const maxR = scene.playRadius - planimeter.tracer.radius - 4;
+        const dist = Math.hypot(planimeter.tracer.targetX - scene.centerX, planimeter.tracer.targetY - scene.centerY);
+        if (dist > maxR && dist > 0) {
+            const scale = maxR / dist;
+            planimeter.tracer.targetX = scene.centerX + (planimeter.tracer.targetX - scene.centerX) * scale;
+            planimeter.tracer.targetY = scene.centerY + (planimeter.tracer.targetY - scene.centerY) * scale;
+        }
+    }
+
+    // Smoothly interpolate tracer toward target position
+    const prevAngle = Math.atan2(planimeter.tracer.y - planimeter.nodeA.y, planimeter.tracer.x - planimeter.nodeA.x);
+    const smoothing = 1 - Math.exp(-18 * dt);
+    planimeter.tracer.x += (planimeter.tracer.targetX - planimeter.tracer.x) * smoothing;
+    planimeter.tracer.y += (planimeter.tracer.targetY - planimeter.tracer.y) * smoothing;
+
+    solvePlanimeterLinkage();
+
+    const newAngle = Math.atan2(planimeter.tracer.y - planimeter.nodeA.y, planimeter.tracer.x - planimeter.nodeA.x);
+    let delta = newAngle - prevAngle;
+    if (delta > Math.PI) delta -= Math.PI * 2;
+    if (delta < -Math.PI) delta += Math.PI * 2;
+    planimeter.wheel.angle += delta * 2.5;
 }
 
 function draw() {
