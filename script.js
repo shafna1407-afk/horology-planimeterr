@@ -9,9 +9,24 @@ const scene = {
     centerY: window.innerHeight / 2,
     watchRadius: Math.min(window.innerWidth, window.innerHeight) * 0.42,
     bezelWidth: 18,
+    gridSize: 34,
     get playRadius() {
         return this.watchRadius - this.bezelWidth;
     }
+};
+
+// Puzzle grid state & coordinate tracking
+const puzzleGrid = {
+    cells: new Map(), // key: "gx,gy" -> { gx, gy, selected, enclosed }
+    minGx: 0,
+    maxGx: 0,
+    minGy: 0,
+    maxGy: 0,
+    hoveredKey: null,
+    isDragging: false,
+    dragSelectState: true,
+    selectedCount: 0,
+    enclosedCount: 0
 };
 
 // Decorative gears inside the pocketwatch movement
@@ -37,7 +52,153 @@ function resize() {
     scene.centerX = scene.width / 2;
     scene.centerY = scene.height / 2;
     scene.watchRadius = Math.min(scene.width, scene.height) * 0.42;
+
+    buildPuzzleGrid();
 }
+
+function cellKey(gx, gy) {
+    return `${gx},${gy}`;
+}
+
+function gridToScreen(gx, gy) {
+    return {
+        x: scene.centerX + gx * scene.gridSize,
+        y: scene.centerY + gy * scene.gridSize
+    };
+}
+
+function screenToGrid(x, y) {
+    return {
+        gx: Math.round((x - scene.centerX) / scene.gridSize),
+        gy: Math.round((y - scene.centerY) / scene.gridSize)
+    };
+}
+
+function buildPuzzleGrid() {
+    const previousSelected = new Set();
+    for (const [key, cell] of puzzleGrid.cells) {
+        if (cell.selected) previousSelected.add(key);
+    }
+
+    puzzleGrid.cells.clear();
+    const maxRadius = scene.playRadius - scene.gridSize * 0.65;
+    const range = Math.floor(maxRadius / scene.gridSize);
+
+    puzzleGrid.minGx = -range;
+    puzzleGrid.maxGx = range;
+    puzzleGrid.minGy = -range;
+    puzzleGrid.maxGy = range;
+
+    for (let gy = -range; gy <= range; gy++) {
+        for (let gx = -range; gx <= range; gx++) {
+            const dist = Math.hypot(gx * scene.gridSize, gy * scene.gridSize);
+            if (dist <= maxRadius) {
+                const key = cellKey(gx, gy);
+                puzzleGrid.cells.set(key, {
+                    gx,
+                    gy,
+                    selected: previousSelected.has(key),
+                    enclosed: false
+                });
+            }
+        }
+    }
+
+    recalculateTerritory();
+}
+
+function recalculateTerritory() {
+    let selectedCount = 0;
+    for (const cell of puzzleGrid.cells.values()) {
+        cell.enclosed = false;
+        if (cell.selected) selectedCount++;
+    }
+    puzzleGrid.selectedCount = selectedCount;
+
+    // Flood-fill from outside the playable grid to find all non-enclosed cells
+    const visited = new Set();
+    const queue = [];
+    const dirs = [
+        [1, 0],
+        [-1, 0],
+        [0, 1],
+        [0, -1]
+    ];
+
+    for (const [key, cell] of puzzleGrid.cells) {
+        if (cell.selected) continue;
+
+        // If any 4-neighbor is outside the playable grid, this cell touches the exterior
+        const touchesOutside = dirs.some(([dx, dy]) => !puzzleGrid.cells.has(cellKey(cell.gx + dx, cell.gy + dy)));
+        if (touchesOutside) {
+            visited.add(key);
+            queue.push(cell);
+        }
+    }
+
+    let head = 0;
+    while (head < queue.length) {
+        const current = queue[head++];
+        for (const [dx, dy] of dirs) {
+            const nKey = cellKey(current.gx + dx, current.gy + dy);
+            if (visited.has(nKey)) continue;
+            const neighbor = puzzleGrid.cells.get(nKey);
+            if (neighbor && !neighbor.selected) {
+                visited.add(nKey);
+                queue.push(neighbor);
+            }
+        }
+    }
+
+    let enclosedCount = 0;
+    for (const [key, cell] of puzzleGrid.cells) {
+        if (!cell.selected && !visited.has(key)) {
+            cell.enclosed = true;
+            enclosedCount++;
+        }
+    }
+    puzzleGrid.enclosedCount = enclosedCount;
+}
+
+function getPointerGridCell(e) {
+    const rect = canvas.getBoundingClientRect();
+    const x = e.clientX - rect.left;
+    const y = e.clientY - rect.top;
+    const { gx, gy } = screenToGrid(x, y);
+    const key = cellKey(gx, gy);
+    return puzzleGrid.cells.has(key) ? key : null;
+}
+
+canvas.addEventListener('pointerdown', (e) => {
+    const key = getPointerGridCell(e);
+    if (!key) return;
+    const cell = puzzleGrid.cells.get(key);
+    puzzleGrid.isDragging = true;
+    puzzleGrid.dragSelectState = !cell.selected;
+    cell.selected = puzzleGrid.dragSelectState;
+    recalculateTerritory();
+});
+
+canvas.addEventListener('pointermove', (e) => {
+    const key = getPointerGridCell(e);
+    puzzleGrid.hoveredKey = key;
+
+    if (puzzleGrid.isDragging && key) {
+        const cell = puzzleGrid.cells.get(key);
+        if (cell.selected !== puzzleGrid.dragSelectState) {
+            cell.selected = puzzleGrid.dragSelectState;
+            recalculateTerritory();
+        }
+    }
+});
+
+window.addEventListener('pointerup', () => {
+    puzzleGrid.isDragging = false;
+});
+
+canvas.addEventListener('pointerleave', () => {
+    puzzleGrid.hoveredKey = null;
+});
 
 window.addEventListener('resize', resize);
 resize();
@@ -212,7 +373,79 @@ function drawWatchInterior() {
 
     drawGrid();
     drawDecorativeGears();
+    drawPuzzleGrid();
 
+    ctx.restore();
+}
+
+function drawPuzzleGrid() {
+    const size = scene.gridSize;
+    const half = size * 0.44;
+
+    ctx.save();
+    for (const [key, cell] of puzzleGrid.cells) {
+        const { x, y } = gridToScreen(cell.gx, cell.gy);
+
+        // Base cell slot
+        ctx.fillStyle = 'rgba(255, 255, 255, 0.02)';
+        ctx.strokeStyle = 'rgba(212, 175, 55, 0.14)';
+        ctx.lineWidth = 1;
+        ctx.beginPath();
+        ctx.roundRect(x - half, y - half, half * 2, half * 2, 4);
+        ctx.fill();
+        ctx.stroke();
+
+        // Enclosed territory fill
+        if (cell.enclosed) {
+            ctx.fillStyle = 'rgba(72, 199, 142, 0.32)';
+            ctx.strokeStyle = 'rgba(72, 199, 142, 0.75)';
+            ctx.lineWidth = 1.5;
+            ctx.fill();
+            ctx.stroke();
+        }
+
+        // Player-selected boundary cell
+        if (cell.selected) {
+            ctx.fillStyle = 'rgba(212, 175, 55, 0.78)';
+            ctx.strokeStyle = '#f3d474';
+            ctx.lineWidth = 1.5;
+            ctx.fill();
+            ctx.stroke();
+        }
+
+        // Hover highlight
+        if (key === puzzleGrid.hoveredKey) {
+            ctx.strokeStyle = '#ffffff';
+            ctx.lineWidth = 2;
+            ctx.stroke();
+        }
+    }
+    ctx.restore();
+}
+
+function drawHUD() {
+    ctx.save();
+    ctx.font = '13px ui-monospace, SFMono-Regular, Menlo, Consolas, monospace';
+    ctx.fillStyle = 'rgba(243, 212, 116, 0.9)';
+    ctx.textBaseline = 'top';
+
+    let coordText = 'Coord: (-, -)';
+    if (puzzleGrid.hoveredKey) {
+        const hovered = puzzleGrid.cells.get(puzzleGrid.hoveredKey);
+        if (hovered) {
+            coordText = `Coord: (${hovered.gx}, ${hovered.gy})`;
+        }
+    }
+
+    const lines = [
+        coordText,
+        `Selected: ${puzzleGrid.selectedCount}`,
+        `Enclosed: ${puzzleGrid.enclosedCount}`
+    ];
+
+    lines.forEach((line, idx) => {
+        ctx.fillText(line, 20, 20 + idx * 20);
+    });
     ctx.restore();
 }
 
@@ -277,6 +510,7 @@ function draw() {
     drawPocketwatchCrown();
     drawWatchInterior();
     drawGameBoundaries();
+    drawHUD();
 }
 
 function loop(timestamp) {
