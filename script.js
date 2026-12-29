@@ -37,6 +37,8 @@ const planimeter = {
     tracer: { x: 0, y: 0, targetX: 0, targetY: 0, radius: 11, isDragging: false, hovered: false },
     arm1Length: 110,
     arm2Length: 110,
+    trail: [],
+    lastTracedKey: null,
     initialized: false
 };
 
@@ -313,6 +315,15 @@ window.addEventListener('keydown', (e) => {
             recalculateTerritory();
         }
     }
+
+    if (e.code === 'KeyC') {
+        for (const cell of puzzleGrid.cells.values()) {
+            cell.selected = false;
+        }
+        planimeter.trail = [];
+        planimeter.lastTracedKey = null;
+        recalculateTerritory();
+    }
 });
 
 window.addEventListener('keyup', (e) => {
@@ -544,9 +555,24 @@ function drawPuzzleGrid() {
 }
 
 function drawPlanimeter() {
-    const { wheel, nodeA, nodeB, tracer } = planimeter;
+    const { wheel, nodeA, nodeB, tracer, trail } = planimeter;
 
     ctx.save();
+
+    // 0. Traced path line
+    if (trail.length > 1) {
+        ctx.beginPath();
+        trail.forEach((pt, idx) => {
+            const { x, y } = gridToScreen(pt.gx, pt.gy);
+            if (idx === 0) ctx.moveTo(x, y);
+            else ctx.lineTo(x, y);
+        });
+        ctx.strokeStyle = 'rgba(243, 212, 116, 0.55)';
+        ctx.lineWidth = 3;
+        ctx.lineCap = 'round';
+        ctx.lineJoin = 'round';
+        ctx.stroke();
+    }
 
     // 1. Boundary escapement wheel
     drawGear(wheel.x, wheel.y, wheel.radius, wheel.teeth, wheel.angle, '#b58d4c', 5);
@@ -731,6 +757,21 @@ function update(dt) {
     if (delta > Math.PI) delta -= Math.PI * 2;
     if (delta < -Math.PI) delta += Math.PI * 2;
     planimeter.wheel.angle += delta * 2.5;
+
+    // Core tracing mechanic: trace path across grid cells to enclose territory
+    const { gx, gy } = screenToGrid(planimeter.tracer.x, planimeter.tracer.y);
+    const key = cellKey(gx, gy);
+    if (key !== planimeter.lastTracedKey) {
+        const cell = puzzleGrid.cells.get(key);
+        if (cell) {
+            planimeter.lastTracedKey = key;
+            planimeter.trail.push({ gx: cell.gx, gy: cell.gy });
+            if (!cell.selected) {
+                cell.selected = true;
+                recalculateTerritory();
+            }
+        }
+    }
 }
 
 function draw() {
