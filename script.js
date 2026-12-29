@@ -107,14 +107,6 @@ const puzzles = [
         hazards: [
             { orbitRadius: 0.48, speed: 0.85, angle: 0, size: 16 }
         ]
-    },
-    {
-        name: 'Level 3: Tourbillon',
-        targetArea: 36,
-        hazards: [
-            { orbitRadius: 0.42, speed: 1.0, angle: 0, size: 16 },
-            { orbitRadius: 0.65, speed: -0.75, angle: Math.PI, size: 18 }
-        ]
     }
 ];
 let currentPuzzleIndex = 0;
